@@ -32,15 +32,19 @@ class RetryingLlmAgent(LlmAgent):
     self._max_retries = max_retries
 
   async def _retry_async(
-      self, ctx: InvocationContext, retries_left: int = 0
+      self,
+      ctx: InvocationContext,
+      retries_left: int = 0,
+      attempt_number: int = 1,
   ) -> AsyncGenerator[Event, None]:
     if retries_left <= 0:
       yield Event(
           author=ctx.agent.name,
           invocation_id=ctx.invocation_id,
           error_message=(
-              "Maximum retries exhausted. The remote Gemini server failed to"
-              " respond. Please try again later."
+              "Unable to reach Gemini after"
+              f" {self._max_retries} attempts. Please try again in a"
+              " moment, or start a new session if this keeps happening."
           ),
       )
     else:
@@ -48,13 +52,35 @@ class RetryingLlmAgent(LlmAgent):
         async for event in super()._run_async_impl(ctx):
           yield event
       except Exception as e:  # pylint: disable=broad-exception-caught
+        remaining_retries = retries_left - 1
+        retry_scheduled = remaining_retries > 0
         yield Event(
             author=ctx.agent.name,
             invocation_id=ctx.invocation_id,
-            error_message="Gemini server error. Retrying...",
-            custom_metadata={"error": str(e)},
+            error_message=(
+                "Gemini server error"
+                f" (attempt {attempt_number}/{self._max_retries})."
+                + (
+                    " Retrying now..."
+                    if retry_scheduled
+                    else " No retries remain."
+                )
+                +
+                f" Remaining retries: {remaining_retries}."
+            ),
+            custom_metadata={
+                "error": str(e),
+                "attempt_number": attempt_number,
+                "max_attempts": self._max_retries,
+                "remaining_retries": remaining_retries,
+                "retry_scheduled": retry_scheduled,
+            },
         )
-        async for event in self._retry_async(ctx, retries_left - 1):
+        async for event in self._retry_async(
+            ctx,
+            retries_left=remaining_retries,
+            attempt_number=attempt_number + 1,
+        ):
           yield event
 
   @override

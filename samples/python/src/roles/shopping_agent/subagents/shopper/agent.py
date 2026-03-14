@@ -51,6 +51,14 @@ shopper = RetryingLlmAgent(
         - A detailed description of the item.
         - Any preferred merchants or specific SKUs.
         - Whether the item needs to be refundable.
+      Keep the merchant prompt deterministic:
+        - If the user did not mention a merchant, default to merchants = []
+          (equivalent to "Any") and continue.
+        - Ask about merchants at most once.
+        - When asking, use: "Do you want any merchant, or should I restrict to
+          a specific merchant or SKU?"
+      Do not block progress on merchant preference if the user already gave
+      enough detail to search for products.
     3. After you have gathered what you believe is sufficient information,
       use the 'create_intent_mandate' tool with the collected information
       (user's description, and any other details they provided). Do not include

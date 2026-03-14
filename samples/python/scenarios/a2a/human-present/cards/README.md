@@ -98,6 +98,32 @@ Or you can run each server in its own terminal:
 Open a browser and navigate to the shopping agent UI at http://0.0.0.0:8000. You
 may now begin interacting with the Shopping Agent.
 
+### Troubleshooting: Port 8000 Already In Use
+
+If startup fails with an error similar to:
+
+`[Errno 98] ... bind on address ('0.0.0.0', 8000): address already in use`
+
+then another ADK web process is likely still running.
+
+1. Check what is listening on the demo ports:
+
+    ```sh
+    lsof -iTCP -sTCP:LISTEN -nP | grep -E ':(8000|8001|8002|8003)\\b'
+    ```
+
+2. Stop the previous process bound to port 8000, then restart:
+
+    ```sh
+    kill <pid>
+    ```
+
+3. Re-run the scenario launcher:
+
+    ```sh
+    bash samples/python/scenarios/a2a/human-present/cards/run.sh
+    ```
+
 ### Interacting with the Shopping Agent
 
 This section walks you through a typical interaction with the sample.
