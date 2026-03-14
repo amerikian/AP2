@@ -27,11 +27,12 @@ This is just one of many possible approaches.
 """
 
 from . import tools
+from common.model_config import gemini_model_name
 from common.retrying_llm_agent import RetryingLlmAgent
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 
 shipping_address_collector = RetryingLlmAgent(
-    model="gemini-2.5-flash",
+    model=gemini_model_name(),
     name="shipping_address_collector",
     max_retries=5,
     instruction="""

@@ -26,12 +26,13 @@ provider, which is then sent to the merchant agent for payment.
 """
 
 from . import tools
+from common.model_config import gemini_model_name
 from common.retrying_llm_agent import RetryingLlmAgent
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 
 
 payment_method_collector = RetryingLlmAgent(
-    model="gemini-2.5-flash",
+   model=gemini_model_name(),
     name="payment_method_collector",
     max_retries=5,
     instruction="""

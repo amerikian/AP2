@@ -25,6 +25,7 @@ from a2a.server.tasks.task_updater import TaskUpdater
 from a2a.types import Task
 from google import genai
 from google.genai import types
+from common.model_config import gemini_model_name
 
 
 DataPartContent = dict[str, Any]
@@ -81,7 +82,7 @@ class FunctionCallResolver:
     """
 
     response = self._client.models.generate_content(
-        model="gemini-2.5-flash",
+        model=gemini_model_name(),
         contents=prompt,
         config=self._config,
     )

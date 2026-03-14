@@ -25,12 +25,13 @@ This is just one of many possible approaches.
 """
 
 from . import tools
+from common.model_config import gemini_model_name
 from common.retrying_llm_agent import RetryingLlmAgent
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 
 
 shopper = RetryingLlmAgent(
-    model="gemini-2.5-flash",
+  model=gemini_model_name(),
     name="shopper",
     max_retries=5,
     instruction="""
@@ -87,6 +88,11 @@ shopper = RetryingLlmAgent(
     6. For each CartMandate object in the list, create a visually distinct entry
       that includes the following details from the object:
           Item: Display the item_name clearly and in bold.
+          Image: If `payment_request.details.display_items[0].image_url` is
+            present, render it as markdown in this exact format:
+            `![<item_name>](<image_url>)`.
+            Never leave the Image line blank.
+            If image_url is missing, show: `Image: No image available`.
           Price: Present the total_price with the currency. Format the price
             with commas, and use the currency symbol (e.g., "$1,234.56").
           Expires: Convert the cart_expiry into a human-readable format

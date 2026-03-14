@@ -108,6 +108,29 @@ class RetryingLlmAgentTest(unittest.IsolatedAsyncioTestCase):
     )
     self.assertEqual(events[0].custom_metadata["retry_scheduled"], False)
 
+  async def test_exhausted_retries_adds_quota_guidance_when_detected(self):
+    async def always_fail_quota(self, ctx):
+      raise RuntimeError("429 quota exceeded")
+      yield
+
+    ctx = types.SimpleNamespace(
+        agent=types.SimpleNamespace(name="test_agent"),
+        invocation_id="invocation-4",
+    )
+    agent = RetryingLlmAgent(
+        model="gemini-2.5-flash",
+        name="test_agent",
+        instruction="test",
+        max_retries=1,
+    )
+
+    with mock.patch.object(LlmAgent, "_run_async_impl", new=always_fail_quota):
+      events = [event async for event in agent._run_async_impl(ctx)]
+
+    self.assertEqual(len(events), 2)
+    self.assertIn("Last error: 429 quota exceeded.", events[-1].error_message)
+    self.assertIn("quota/rate limits may be exceeded", events[-1].error_message)
+
 
 if __name__ == "__main__":
   unittest.main()

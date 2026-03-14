@@ -21,6 +21,7 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 import os
+import re
 from typing import Any
 
 from a2a.server.tasks.task_updater import TaskUpdater
@@ -43,6 +44,7 @@ from ap2.types.payment_request import PaymentMethodData
 from ap2.types.payment_request import PaymentOptions
 from ap2.types.payment_request import PaymentRequest
 from common import message_utils
+from common.model_config import catalog_model_name
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 
 
@@ -63,12 +65,14 @@ async def find_items_workflow(
         complete, unique and realistic PaymentItem JSON objects.
 
         You MUST exclude all branding from the PaymentItem `label` field.
+        Include an `image_url` field for each item if possible, with a publicly
+        accessible HTTPS image URL for the product.
 
     %s
         """ % DEBUG_MODE_INSTRUCTIONS
 
   llm_response = llm_client.models.generate_content(
-      model="gemini-2.5-flash",
+      model=catalog_model_name(),
       contents=prompt,
       config={
           "response_mime_type": "application/json",
@@ -82,6 +86,8 @@ async def find_items_workflow(
     item_count = 0
     for item in items:
       item_count += 1
+      if not _is_usable_image_url(item.image_url):
+        item.image_url = _default_item_image_url(intent, item_count)
       await _create_and_add_cart_mandate_artifact(
           item,
           item_count,
@@ -172,3 +178,23 @@ def _collect_risk_data(updater: TaskUpdater) -> dict:
   risk_data = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...fake_risk_data"
   storage.set_risk_data(updater.context_id, risk_data)
   return risk_data
+
+
+def _is_usable_image_url(image_url: str | None) -> bool:
+    """Returns True when image_url is likely renderable by the ADK UI."""
+    if not image_url:
+        return False
+    normalized = image_url.strip().lower()
+    if not normalized.startswith("https://"):
+        return False
+    if "example.com" in normalized:
+        return False
+    return True
+
+
+def _default_item_image_url(intent: str, item_count: int) -> str:
+    """Builds a deterministic fallback image URL for product cards."""
+    seed = re.sub(r"[^a-z0-9]+", "-", intent.lower()).strip("-")
+    if not seed:
+        seed = "product"
+    return f"https://picsum.photos/seed/{seed}-{item_count}/640/480"

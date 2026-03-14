@@ -48,6 +48,11 @@ This sample consists of:
 *   The merchant payment processor agent will request an OTP challenge of the
     user in order to complete payment.
 
+**3. Product images in recommendations**
+
+*   Product options can include an image URL and the shopper agent can render
+    those images inline in the ADK UI when presenting recommendations.
+
 ## Executing the Example
 
 ### Setup
@@ -61,12 +66,28 @@ GOOGLE_API_KEY variable in one of two ways.
 *   Option 2: Put it into an .env file at the root of your repository. `echo
     "GOOGLE_API_KEY=your_key" > .env`
 
+Optional: choose the Gemini model used by sample agents.
+
+*   Default model in this sample: `gemini-2.5-flash-lite`
+*   Override model for your account/quota: `export AP2_GEMINI_MODEL=gemini-2.5-flash`
+*   If quotas are unstable, practical ADK-compatible fallbacks are:
+    `export AP2_GEMINI_MODEL=gemini-flash-latest`
+    or `export AP2_GEMINI_MODEL=gemini-3.1-flash-lite-preview`
+*   Optional (advanced): use a different model for merchant catalog generation
+    only: `export AP2_CATALOG_MODEL=gemini-3.1-flash-lite-preview`
+
 ### Execution
 
 You can execute the following command to run all of the steps in one terminal:
 
 ```sh
 bash samples/python/scenarios/a2a/human-present/cards/run.sh
+```
+
+To force a specific Shopping Agent UI port:
+
+```sh
+bash samples/python/scenarios/a2a/human-present/cards/run.sh --shopping-agent-port 8010
 ```
 
 Or you can run each server in its own terminal:
@@ -95,8 +116,9 @@ Or you can run each server in its own terminal:
     uv run --package ap2-samples adk web samples/python/src/roles
     ```
 
-Open a browser and navigate to the shopping agent UI at http://0.0.0.0:8000. You
-may now begin interacting with the Shopping Agent.
+Open a browser and navigate to the Shopping Agent UI on the port printed by the
+launcher (default: [http://0.0.0.0:8000](http://0.0.0.0:8000)). You may now begin
+interacting with the Shopping Agent.
 
 ### Troubleshooting: Port 8000 Already In Use
 
@@ -105,6 +127,14 @@ If startup fails with an error similar to:
 `[Errno 98] ... bind on address ('0.0.0.0', 8000): address already in use`
 
 then another ADK web process is likely still running.
+
+The launcher now attempts to recover automatically by:
+
+1. Stopping stale demo-owned processes on ports 8000-8003.
+2. Falling back to the next available UI port for the Shopping Agent if 8000 is
+    occupied by a non-demo process.
+
+If you prefer a fixed port, pass `--shopping-agent-port <port>`.
 
 1. Check what is listening on the demo ports:
 
@@ -124,12 +154,66 @@ then another ADK web process is likely still running.
     bash samples/python/scenarios/a2a/human-present/cards/run.sh
     ```
 
+### Troubleshooting: Gemini 429 Quota Errors
+
+If the UI shows repeated Gemini server errors and final messages mention quota
+or `RESOURCE_EXHAUSTED`, your key has hit a rate/quota limit.
+
+1. Use the default `gemini-2.5-flash-lite` model (already configured), or set
+   it explicitly:
+
+    ```sh
+    export AP2_GEMINI_MODEL=gemini-2.5-flash-lite
+    ```
+
+2. Restart the launcher:
+
+    ```sh
+    bash samples/python/scenarios/a2a/human-present/cards/run.sh
+    ```
+
+3. If it still fails, check your Gemini API quota and billing in Google AI
+   Studio / API dashboard.
+
+### Next Iteration Checklist
+
+Use this checklist to keep future debugging and validation runs consistent.
+
+1. Confirm model settings before startup:
+
+     ```sh
+     echo "AP2_GEMINI_MODEL=${AP2_GEMINI_MODEL:-<unset>}"
+     echo "AP2_CATALOG_MODEL=${AP2_CATALOG_MODEL:-<unset>}"
+     ```
+
+2. Start the sample using the launcher and capture logs:
+
+     ```sh
+     bash samples/python/scenarios/a2a/human-present/cards/run.sh
+     ```
+
+3. Verify all expected listener ports are active:
+
+     ```sh
+     lsof -iTCP -sTCP:LISTEN -nP | grep -E ':(8000|8001|8002|8003)\\b'
+     ```
+
+4. Run one complete purchase flow from `shopping_agent` in ADK UI, including:
+    product selection, payment method selection, signed mandate, and OTP (`123`).
+
+5. If payment continuation fails, inspect the latest `.logs/watch.log` segment
+    for `initiate_payment` task state transitions and any 429/quota responses.
+
+6. Keep retries deterministic during testing by changing only one variable per
+    run (model choice, prompt wording, or startup state).
+
 ### Interacting with the Shopping Agent
 
 This section walks you through a typical interaction with the sample.
 
 1.  **Launching Agent Development Kit UI**: Open a browser on your computer and
-    navigate to 0.0.0.0:8000/dev-ui. Select `shopping_agent` from the `Select an
+    navigate to `http://0.0.0.0:<shopping-agent-port>/dev-ui` (for example,
+    `http://0.0.0.0:8000/dev-ui`). Select `shopping_agent` from the `Select an
     agent` drop down in the upper left hand corner.
 1.  **Initial Request**: In the Shopping Agent's terminal, you'll be prompted to
     start a conversation. You can type something like: "I want to buy a coffee

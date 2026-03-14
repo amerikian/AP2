@@ -60,6 +60,12 @@ class PaymentItem(BaseModel):
   pending: Optional[bool] = Field(
       None, description="If true, indicates the amount is not final."
   )
+  image_url: Optional[str] = Field(
+      None,
+      description=(
+          "Optional URL of an image representing this item."
+      ),
+  )
   refund_period: int = Field(
       30, description="The refund duration for this item, in days."
   )

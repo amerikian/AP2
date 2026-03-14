@@ -9,17 +9,99 @@ set -e
 
 # Default payment method
 PAYMENT_METHOD="CARD"
+SHOPPING_AGENT_PORT="${SHOPPING_AGENT_PORT:-8000}"
 
 # Parse command-line arguments
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         --payment-method) PAYMENT_METHOD="${2:?--payment-method requires an argument}"; shift ;;
+    --shopping-agent-port) SHOPPING_AGENT_PORT="${2:?--shopping-agent-port requires an argument}"; shift ;;
         *) echo "Unknown parameter passed: $1"; exit 1 ;;
     esac
     shift
 done
 
 export PAYMENT_METHOD
+
+if ! [[ "$SHOPPING_AGENT_PORT" =~ ^[0-9]+$ ]]; then
+  echo "Error: SHOPPING_AGENT_PORT must be a numeric value."
+  exit 1
+fi
+
+if [ "$SHOPPING_AGENT_PORT" -ge 8001 ] && [ "$SHOPPING_AGENT_PORT" -le 8003 ]; then
+  echo "Error: SHOPPING_AGENT_PORT ($SHOPPING_AGENT_PORT) conflicts with reserved backend ports 8001-8003."
+  echo "Please use 8000 or any other open port outside 8001-8003."
+  exit 1
+fi
+
+is_port_in_use() {
+  local port="$1"
+  lsof -iTCP:"$port" -sTCP:LISTEN -nP -t >/dev/null 2>&1
+}
+
+port_owner_pid() {
+  local port="$1"
+  lsof -iTCP:"$port" -sTCP:LISTEN -nP -t | head -n 1
+}
+
+wait_for_port_release() {
+  local port="$1"
+  for _ in {1..10}; do
+    if ! is_port_in_use "$port"; then
+      return 0
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+
+ensure_port_available() {
+  local port="$1"
+  local label="$2"
+  local expected_pattern="$3"
+
+  if ! is_port_in_use "$port"; then
+    return 0
+  fi
+
+  local pid
+  pid=$(port_owner_pid "$port")
+  local cmd
+  cmd=$(ps -p "$pid" -o args= 2>/dev/null || true)
+
+  if [ -n "$expected_pattern" ] && [[ "$cmd" == *"$expected_pattern"* ]]; then
+    echo "Port $port ($label) is held by a stale demo process (pid:$pid). Stopping it..."
+    kill "$pid" 2>/dev/null || true
+    if wait_for_port_release "$port"; then
+      return 0
+    fi
+
+    echo "Error: Failed to release port $port for $label."
+    exit 1
+  fi
+
+  if [ "$label" = "Shopping Agent" ]; then
+    local candidate_port="$port"
+    for _ in {1..20}; do
+      candidate_port=$((candidate_port + 1))
+      if [ "$candidate_port" -ge 8001 ] && [ "$candidate_port" -le 8003 ]; then
+        continue
+      fi
+      if ! is_port_in_use "$candidate_port"; then
+        SHOPPING_AGENT_PORT="$candidate_port"
+        echo "Port $port is already in use by a non-demo process. Switching Shopping Agent to port $SHOPPING_AGENT_PORT."
+        return 0
+      fi
+    done
+    echo "Error: Could not find an open port for the Shopping Agent after checking 20 ports."
+    exit 1
+  fi
+
+  echo "Error: Port $port required for $label is already in use by:"
+  echo "  $cmd"
+  echo "Please stop that process before retrying."
+  exit 1
+}
 
 # The directory containing the agents.
 AGENTS_DIR="samples/python/src/roles"
@@ -107,6 +189,11 @@ fi
 # Start all the remote agents & servers.
 pids=()
 
+ensure_port_available 8001 "Merchant Agent" "roles.merchant_agent"
+ensure_port_available 8002 "Credentials Provider" "roles.credentials_provider_agent"
+ensure_port_available 8003 "Card Processor Agent" "roles.merchant_payment_processor_agent"
+ensure_port_available "$SHOPPING_AGENT_PORT" "Shopping Agent" "$AGENTS_DIR"
+
 echo ""
 echo "Starting remote servers and agents as background processes..."
 
@@ -133,5 +220,5 @@ pids+=($!)
 echo ""
 echo "All remote servers are starting."
 
-echo "Starting the Shopping Agent..."
-$UV_RUN_CMD --package ap2-samples adk web --host 0.0.0.0 $AGENTS_DIR
+echo "Starting the Shopping Agent on port $SHOPPING_AGENT_PORT..."
+$UV_RUN_CMD --package ap2-samples adk web --host 0.0.0.0 --port "$SHOPPING_AGENT_PORT" $AGENTS_DIR

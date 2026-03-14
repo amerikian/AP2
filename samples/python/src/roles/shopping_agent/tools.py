@@ -112,6 +112,9 @@ async def initiate_payment(tool_context: ToolContext, debug_mode: bool = False):
   task = await merchant_agent_client.send_a2a_message(outgoing_message_builder)
   store_receipt_if_present(task, tool_context)
   tool_context.state["initiate_payment_task_id"] = task.id
+  tool_context.state["initiate_payment_task_state"] = getattr(
+      task.status, "state", None
+  )
   return task.status
 
 
@@ -141,18 +144,29 @@ async def initiate_payment_with_otp(
   outgoing_message_builder = (
       A2aMessageBuilder()
       .set_context_id(tool_context.state["shopping_context_id"])
-      .set_task_id(tool_context.state["initiate_payment_task_id"])
       .add_text("Initiate a payment. Include the challenge response.")
       .add_data(PAYMENT_MANDATE_DATA_KEY, payment_mandate)
       .add_data("shopping_agent_id", "trusted_shopping_agent")
       .add_data("challenge_response", challenge_response)
       .add_data("risk_data", risk_data)
       .add_data("debug_mode", debug_mode)
-      .build()
   )
 
-  task = await merchant_agent_client.send_a2a_message(outgoing_message_builder)
+  # Only continue an existing task when it is waiting for input. If a prior
+  # payment attempt reached a terminal state (e.g., failed), start a new task.
+  prior_task_id = tool_context.state.get("initiate_payment_task_id")
+  prior_task_state = tool_context.state.get("initiate_payment_task_state")
+  if prior_task_id and prior_task_state == "input-required":
+    outgoing_message_builder = outgoing_message_builder.set_task_id(prior_task_id)
+
+  outgoing_message = outgoing_message_builder.build()
+
+  task = await merchant_agent_client.send_a2a_message(outgoing_message)
   store_receipt_if_present(task, tool_context)
+  tool_context.state["initiate_payment_task_id"] = task.id
+  tool_context.state["initiate_payment_task_state"] = getattr(
+      task.status, "state", None
+  )
   return task.status
 
 
